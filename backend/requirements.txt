@@ -1,0 +1,12 @@
+
+openai
+sentence-transformers
+chromadb
+pymupdf
+numpy
+fastapi
+uvicorn
+python-dotenv
+pydantic
+streamlit
+requests

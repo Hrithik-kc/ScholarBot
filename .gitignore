@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Environment variables
+.env
+
+# Vector database
+backend/chroma_db/
+
+# Processed data
+backend/data/processed/
+
+# IDE
+.vscode/
