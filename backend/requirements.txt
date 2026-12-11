@@ -9,3 +9,4 @@ python-dotenv
 pydantic
 streamlit
 requests
+pytest
