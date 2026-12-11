@@ -1,5 +1,6 @@
 
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -13,15 +14,23 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(BACKEND_DIR / ".env")
 
 TOP_K = int(os.getenv("TOP_K", "5"))
+MAX_DISTANCE = float(os.getenv("MAX_DISTANCE", "0.60"))
 
 
 def retrieve_relevant_chunks(
     query: str,
-    top_k: int = TOP_K
+    top_k: int = TOP_K,
+    document_name: str | None = None,
+    max_distance: float = MAX_DISTANCE
 ) -> list[dict]:
     """
-    Retrieve the most relevant document chunks
-    for a student's question.
+    Retrieve relevant chunks from ChromaDB.
+
+    Supports:
+    - Top-K retrieval
+    - Maximum cosine distance filtering
+    - Optional PDF filtering
+    - Exact duplicate text removal
     """
 
     if not query.strip():
@@ -30,36 +39,65 @@ def retrieve_relevant_chunks(
     if top_k <= 0:
         raise ValueError("top_k must be greater than zero.")
 
-    # Convert the question into an embedding
+    if not 0 <= max_distance <= 2:
+        raise ValueError("Cosine distance must be between 0 and 2.")
+
     query_embedding = generate_query_embedding(query)
 
-    # Connect to the existing ChromaDB collection
     collection = get_collection()
 
-    # Check whether the database contains any documents
     if collection.count() == 0:
         return []
 
-    # Search for the most similar chunks
+    # Optional document-level filtering
+    query_filter = None
+
+    if document_name:
+        query_filter = {
+            "document_name": document_name
+        }
+
     results = collection.query(
         query_embeddings=[query_embedding],
         n_results=min(top_k, collection.count()),
-        include=["documents", "metadatas", "distances"]
+        where=query_filter,
+        include=[
+            "documents",
+            "metadatas",
+            "distances"
+        ]
     )
 
     retrieved_chunks = []
+    seen_texts = set()
 
-    # Extract the results returned by ChromaDB
     for i in range(len(results["ids"][0])):
 
-        chunk = {
-            "chunk_id": results["ids"][0][i],
-            "text": results["documents"][0][i],
-            "metadata": results["metadatas"][0][i],
-            "distance": results["distances"][0][i]
-        }
+        text = results["documents"][0][i]
+        distance = results["distances"][0][i]
 
-        retrieved_chunks.append(chunk)
+        # Reject results that are too dissimilar
+        if distance > max_distance:
+            continue
+
+        # Normalize text for exact duplicate detection
+        normalized_text = re.sub(
+            r"\s+",
+            " ",
+            text
+        ).strip().casefold()
+
+        if normalized_text in seen_texts:
+            continue
+
+        seen_texts.add(normalized_text)
+
+        retrieved_chunks.append({
+            "chunk_id": results["ids"][0][i],
+            "text": text,
+            "metadata": results["metadatas"][0][i],
+            "distance": distance
+        })
 
     return retrieved_chunks
 
@@ -67,17 +105,24 @@ def retrieve_relevant_chunks(
 # Temporary testing section
 if __name__ == "__main__":
 
-    print("ScholarBot Similarity Search")
+    print("ScholarBot Retrieval Optimization")
 
     question = input("\nEnter your question: ")
 
-    results = retrieve_relevant_chunks(question)
+    pdf_name = input(
+        "Enter PDF name to filter (leave blank for all): "
+    ).strip()
+
+    results = retrieve_relevant_chunks(
+        query=question,
+        document_name=pdf_name or None
+    )
 
     if not results:
-        print("\nNo relevant documents found.")
+        print("\nNo chunks passed the retrieval filters.")
 
     else:
-        print(f"\nRetrieved {len(results)} chunks.")
+        print(f"\nRetrieved {len(results)} relevant chunks.")
 
         for index, result in enumerate(results, start=1):
 
