@@ -1,5 +1,4 @@
-
-openai
+google-genai<3.0.0
 sentence-transformers
 chromadb
 pymupdf
