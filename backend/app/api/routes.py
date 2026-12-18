@@ -1,14 +1,25 @@
 
 from pathlib import Path
 
-from app.ingestion.pipeline import ingest_pdf
-from app.api.schemas import IngestRequest, IngestionResponse
-from app.generation.pipeline import answer_question
-from app.api.schemas import QuestionRequest, AnswerResponse
-
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
-from app.api.schemas import UploadResponse
+from app.ingestion.pipeline import ingest_pdf
+from app.generation.pipeline import answer_question
+from app.retrieval.vector_store import (
+    delete_document_chunks,
+    get_document_chunk_counts,
+)
+from app.api.schemas import (
+    AnswerResponse,
+    DeleteDocumentResponse,
+    DocumentInfo,
+    DocumentListResponse,
+    HealthResponse,
+    IngestRequest,
+    IngestionResponse,
+    QuestionRequest,
+    UploadResponse,
+)
 
 
 
@@ -25,7 +36,25 @@ RAW_DATA_DIR = BACKEND_DIR / "data" / "raw"
 MAX_FILE_SIZE = 20 * 1024 * 1024
 
 
-@router.get("/health")
+def _validate_pdf_filename_only(raw_name: str) -> str:
+    """Ensure a supplied document name is a plain PDF filename without path segments."""
+    normalized = raw_name.replace("\\", "/")
+    document_name = Path(normalized).name
+
+    if (
+        not document_name
+        or document_name != normalized
+        or not document_name.lower().endswith(".pdf")
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a valid PDF filename only."
+        )
+
+    return document_name
+
+
+@router.get("/health", response_model=HealthResponse)
 def health_check():
     return {
         "status": "success",
@@ -114,19 +143,7 @@ async def upload_pdf(file: UploadFile = File(...)):
 def ingest_document(request: IngestRequest):
 
     # Accept only a filename, not a directory path.
-    document_name = Path(
-        request.document_name.replace("\\", "/")
-    ).name
-
-    if (
-        not document_name
-        or document_name != request.document_name.replace("\\", "/")
-        or not document_name.lower().endswith(".pdf")
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Please provide a valid PDF filename only."
-        )
+    document_name = _validate_pdf_filename_only(request.document_name)
 
     pdf_path = RAW_DATA_DIR / document_name
 
@@ -192,3 +209,88 @@ def ask_question(request: QuestionRequest):
             status_code=500,
             detail="An unexpected error occurred while processing the question."
         ) from error
+
+
+@router.get(
+    "/documents",
+    response_model=DocumentListResponse
+)
+def list_documents():
+
+    uploaded_files: dict[str, int] = {}
+
+    if RAW_DATA_DIR.exists():
+        for file_path in RAW_DATA_DIR.iterdir():
+            if file_path.is_file() and file_path.suffix.lower() == ".pdf":
+                uploaded_files[file_path.name] = file_path.stat().st_size
+
+    try:
+        chunk_counts = get_document_chunk_counts()
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve indexed documents. Check the backend logs."
+        ) from error
+
+    all_document_names = sorted(set(uploaded_files) | set(chunk_counts))
+
+    documents = [
+        DocumentInfo(
+            document_name=name,
+            file_size=uploaded_files.get(name),
+            is_uploaded=name in uploaded_files,
+            is_ingested=chunk_counts.get(name, 0) > 0,
+            chunk_count=chunk_counts.get(name, 0)
+        )
+        for name in all_document_names
+    ]
+
+    return DocumentListResponse(
+        status="success",
+        total_documents=len(documents),
+        documents=documents
+    )
+
+
+@router.delete(
+    "/documents/{document_name}",
+    response_model=DeleteDocumentResponse
+)
+def delete_document(document_name: str):
+
+    safe_name = _validate_pdf_filename_only(document_name)
+    pdf_path = RAW_DATA_DIR / safe_name
+    file_exists = pdf_path.exists() and pdf_path.is_file()
+
+    try:
+        deleted_chunks = delete_document_chunks(safe_name)
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to delete document vectors. Check the backend logs."
+        ) from error
+
+    if not file_exists and deleted_chunks == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found."
+        )
+
+    deleted_file = False
+    if file_exists:
+        try:
+            pdf_path.unlink()
+            deleted_file = True
+        except OSError as error:
+            raise HTTPException(
+                status_code=500,
+                detail="Unable to delete the uploaded document."
+            ) from error
+
+    return DeleteDocumentResponse(
+        status="success",
+        message="Document deleted successfully.",
+        document_name=safe_name,
+        deleted_file=deleted_file,
+        deleted_chunks=deleted_chunks
+    )

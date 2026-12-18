@@ -95,6 +95,56 @@ def get_collection_count() -> int:
     return collection.count()
 
 
+def get_document_chunk_counts() -> dict[str, int]:
+    """
+    Return a mapping of indexed document_name to stored chunk count.
+    """
+
+    collection = get_collection()
+
+    if collection.count() == 0:
+        return {}
+
+    records = collection.get(include=["metadatas"])
+    counts: dict[str, int] = {}
+
+    for metadata in records.get("metadatas") or []:
+        if not isinstance(metadata, dict):
+            continue
+
+        doc_name = metadata.get("document_name")
+        if isinstance(doc_name, str) and doc_name:
+            counts[doc_name] = counts.get(doc_name, 0) + 1
+
+    return counts
+
+
+def delete_document_chunks(document_name: str) -> int:
+    """
+    Delete all stored chunks for a document from ChromaDB and return the count removed.
+    """
+
+    if not document_name or not document_name.strip():
+        raise ValueError("Document name cannot be empty.")
+
+    collection = get_collection()
+
+    if collection.count() == 0:
+        return 0
+
+    existing = collection.get(
+        where={"document_name": document_name},
+        include=[]
+    )
+    ids = existing.get("ids") or []
+
+    if not ids:
+        return 0
+
+    collection.delete(ids=ids)
+    return len(ids)
+
+
 # Temporary testing section
 if __name__ == "__main__":
 

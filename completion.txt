@@ -1,0 +1,111 @@
+Ran list ScholarBot project files
+Analyzed main.py:L1-19
+Analyzed routes.py:L1-194
+Analyzed schemas.py:L1-80
+Analyzed requirements.txt:L1-13
+Analyzed test_ingestion_integration.py:L1-41
+Ran list key ScholarBot directories
+Analyzed pipeline.py:L1-125
+Analyzed pipeline.py:L1-67
+Ran list frontend files
+Analyzed pdf_loader.py:L1-70
+Analyzed text_cleaner.py:L1-78
+Analyzed chunker.py:L1-128
+Analyzed embedder.py:L1-121
+Analyzed vector_store.py:L1-137
+Analyzed retriever.py:L1-136
+Analyzed answer_generator.py:L1-420
+Analyzed test_api_schemas.py:L1-46
+Analyzed test_chunker.py:L1-84
+Analyzed test_pipeline.py:L1-122
+Analyzed test_retrieval_integration.py:L1-70
+Analyzed test_text_cleaner.py:L1-59
+Analyzed .env.example:L1-11
+Ran run existing pytest test suite · Exited with code 1
+Analyzed .gitignore:L1-16
+Ran check git log and status
+Ran run pytest with backend PYTHONPATH
+
+Running the existing test suite with `backend` on `PYTHONPATH` to verify the current test status before summarizing the project progress.
+
+Waiting for `pytest` to finish running the existing test suite.
+
+I reviewed the entire `ScholarBot` codebase and ran the existing test suite (`21 passed` when run with `PYTHONPATH=h:\ScholarBot\backend` using `h:\ScholarBot\.venv\Scripts\python.exe -m pytest h:\ScholarBot\tests -v`; running `pytest` without `PYTHONPATH` fails collection with `ModuleNotFoundError: No module named 'app'`).
+
+Here is the exact status of what is completed, what has gaps from **Milestone 15** and **Milestone 16**, what remains through **Milestone 22**, and how to proceed next.
+
+---
+
+### 1. What Is Completed (Up to Milestone 16, Part 5)
+
+#### Core RAG Pipeline (Milestones 1–14)
+- **Ingestion:** PDF text extraction ([pdf_loader.py](file:///h:/ScholarBot/backend/app/ingestion/pdf_loader.py)), whitespace/null cleaning ([text_cleaner.py](file:///h:/ScholarBot/backend/app/ingestion/text_cleaner.py)), overlapping word-boundary chunking ([chunker.py](file:///h:/ScholarBot/backend/app/ingestion/chunker.py)), SentenceTransformer embedding generation ([embedder.py](file:///h:/ScholarBot/backend/app/ingestion/embedder.py)), and orchestration in [pipeline.py](file:///h:/ScholarBot/backend/app/ingestion/pipeline.py).
+- **Retrieval:** Persistent ChromaDB storage ([vector_store.py](file:///h:/ScholarBot/backend/app/retrieval/vector_store.py)) and `retrieve_relevant_chunks` with `top_k`, `max_distance`, optional `document_name` filter, and exact-text deduplication ([retriever.py](file:///h:/ScholarBot/backend/app/retrieval/retriever.py)).
+- **Generation:** Gemini structured JSON generation, prompt rules, reference validation, and inline citation cleanup ([answer_generator.py](file:///h:/ScholarBot/backend/app/generation/answer_generator.py)), orchestrated in [pipeline.py](file:///h:/ScholarBot/backend/app/generation/pipeline.py).
+
+#### Milestone 16 — FastAPI Backend (Parts 1–5 Completed)
+- **Part 1 (FastAPI setup & router):** App initialized in [main.py](file:///h:/ScholarBot/backend/app/main.py) with root `/` and `APIRouter(prefix="/api")` in [routes.py](file:///h:/ScholarBot/backend/app/api/routes.py), plus `GET /api/health`. *(Minor note: `health_check` does not attach `response_model=HealthResponse` even though `HealthResponse` is defined.)*
+- **Part 2 (Pydantic schemas):** Implemented `HealthResponse`, `QuestionRequest`, `SourceReference`, `AnswerResponse`, `UploadResponse`, `IngestRequest`, and `IngestionResponse` in [schemas.py](file:///h:/ScholarBot/backend/app/api/schemas.py) and tested in [test_api_schemas.py](file:///h:/ScholarBot/tests/test_api_schemas.py).
+- **Part 3 (Upload API):** `POST /api/documents/upload` in [routes.py](file:///h:/ScholarBot/backend/app/api/routes.py#L36-L107) validates filename, `.pdf` extension, non-empty content, 20 MB limit, `%PDF-` header, and filename collision (`409`), saving to `backend/data/raw/`.
+- **Part 4 (Ingestion API):** `POST /api/documents/ingest` in [routes.py](file:///h:/ScholarBot/backend/app/api/routes.py#L110-L164) validates filename-only input, checks file existence, and runs `ingest_pdf`.
+- **Part 5 (Q&A API):** `POST /api/questions/ask` in [routes.py](file:///h:/ScholarBot/backend/app/api/routes.py#L166-L194) runs `answer_question` and returns `AnswerResponse`.
+
+---
+
+### 2. Gaps Found in Milestone 15 (Important Before Moving On)
+
+Even though Milestone 16 Parts 1–5 are built, **several Milestone 15 items are only partially done or missing**:
+1. **Part 1 — Invalid & corrupted PDFs:** [pdf_loader.py](file:///h:/ScholarBot/backend/app/ingestion/pdf_loader.py#L25-L41) calls `pymupdf.open(pdf_file)` directly without catching PyMuPDF corruption/open errors or checking `document.is_encrypted` / `document.needs_pass` / `len(document) == 0`. Upload only checks the `%PDF-` prefix.
+2. **Part 2 — Empty / scanned PDFs:** [pipeline.py](file:///h:/ScholarBot/backend/app/ingestion/pipeline.py#L57-L60) raises a generic `"No text chunks were generated from the PDF."`, but there is no detection distinguishing scanned/image-only PDFs from empty documents.
+3. **Part 3 — Duplicate ingestion & stale chunks:** Upload returns `409` on duplicate filename, but [vector_store.py](file:///h:/ScholarBot/backend/app/retrieval/vector_store.py#L78-L83) only calls `collection.upsert(...)`. Re-ingesting a document with different chunk counts or chunk settings leaves **stale higher-index chunks** behind because old chunks for that `document_name` are never deleted first.
+4. **Part 4 — Retrieval edge cases:** Empty DB, `top_k` clamping, and `max_distance` filtering are implemented, **but** invalid/unknown `document_name` filters (or whitespace-only `document_name`) are not validated or surfaced clearly.
+5. **Part 5 — Pipeline error handling & logging:** [routes.py](file:///h:/ScholarBot/backend/app/api/routes.py#L163) tells callers `"Check the backend logs."`, yet Python `logging` is not configured anywhere in `backend/app/`.
+6. **Part 6 — Automated error-handling tests:** None of the 6 test files in [tests/](file:///h:/ScholarBot/tests) test corrupted PDFs, password-protected PDFs, image-only/empty PDFs, duplicate/stale chunks, empty ChromaDB retrieval, `max_distance` rejection, or LLM API failures.
+
+---
+
+### 3. Remaining Scope in the Roadmap
+
+- **Milestone 16 (Remaining Parts 6–7):**
+  - **Part 6 — Document management API:** Add `GET /api/documents` (list uploaded/ingested documents) and `DELETE /api/documents/{document_name}` (delete raw PDF + ChromaDB chunks).
+  - **Part 7 — API testing:** Add FastAPI `TestClient` integration tests for `/api/health`, `/api/documents/upload`, `/api/documents/ingest`, `/api/questions/ask`, and document list/delete endpoints (note: `httpx` is not yet listed in [requirements.txt](file:///h:/ScholarBot/backend/requirements.txt)).
+- **Milestone 17 — Database and Document Management (0/6):**
+  - Not started. Create SQLite schema/repository (document metadata, status tracking, safe replacement, deletion, and synchronization between SQLite and ChromaDB). Currently only ChromaDB's internal store exists in `backend/chroma_db/`.
+- **Milestone 18 — Streamlit Frontend (0/7):**
+  - Not started (`frontend/` is empty, though `streamlit` and `requests` are already in [requirements.txt](file:///h:/ScholarBot/backend/requirements.txt)).
+- **Milestone 19 — RAG Optimization (0/7):**
+  - Not started beyond basic cosine distance threshold and exact-text deduplication. Missing chunk-size experiments, retrieval evaluation benchmark, threshold tuning, page-level metadata filtering, hybrid search (BM25 + vector), reranking, and context redundancy removal.
+- **Milestone 20 — LLM Generation & Answer Quality (Partially covered, 4/7 remaining):**
+  - Basic prompt grounding, JSON schema, and citation ID cleanup exist in [answer_generator.py](file:///h:/ScholarBot/backend/app/generation/answer_generator.py). Remaining: claim-level hallucination/grounding checks, automated response evaluation, retry/backoff/timeout handling for Gemini API errors, and latency/token optimization.
+- **Milestone 21 — Advanced RAG Features (0/7):**
+  - Not started (conversation memory, follow-up query rewriting, multi-doc reasoning, summarization, suggested questions, document comparison, persistent chat history).
+- **Milestone 22 — Deployment, Security & Monitoring (0/8):**
+  - Not started (clean dev/prod config—also update [backend/.env.example](file:///h:/ScholarBot/backend/.env.example), which still shows `OPENAI_API_KEY`/`OPENAI_MODEL` instead of `GEMINI_API_KEY`/`GEMINI_MODEL`—CORS, auth, persistent storage paths, structured logging/metrics, startup model warm-up, and deployed E2E tests).
+
+---
+
+### 4. How to Proceed from Here (Recommended Order)
+
+1. **Finish Milestone 16 Parts 6 & 7 immediately (since you are right there):**
+   - Add `delete_document_chunks(document_name)` and `list_indexed_documents()` (or helper metadata queries) in [vector_store.py](file:///h:/ScholarBot/backend/app/retrieval/vector_store.py).
+   - Add `GET /api/documents` and `DELETE /api/documents/{document_name}` to [routes.py](file:///h:/ScholarBot/backend/app/api/routes.py) with matching response schemas in [schemas.py](file:///h:/ScholarBot/backend/app/api/schemas.py).
+   - Add `httpx` to [requirements.txt](file:///h:/ScholarBot/backend/requirements.txt) and create `tests/test_api_endpoints.py` using `fastapi.testclient.TestClient` (mocking ingestion/LLM calls for fast deterministic runs).
+
+2. **Close the Milestone 15 reliability gaps right alongside or right after M16:**
+   - Update [pdf_loader.py](file:///h:/ScholarBot/backend/app/ingestion/pdf_loader.py) to catch PyMuPDF open/parse exceptions, reject encrypted/password-protected PDFs, and detect 0-page or image-only/scanned PDFs (`page.get_images()` when all extracted text is empty) with clear `ValueError` messages.
+   - In [ingestion/pipeline.py](file:///h:/ScholarBot/backend/app/ingestion/pipeline.py), delete existing ChromaDB chunks for `pdf_file.name` before storing new chunks (or support a `replace=True` flag) so stale chunks never survive re-ingestion.
+   - Add Python `logging` across ingestion, retrieval, generation, and API routes, and add unit tests in `tests/` for all error paths.
+   - Optionally add `tests/conftest.py` (or `pyproject.toml` with `pythonpath = ["backend"]`) so `pytest` runs cleanly without manually setting `PYTHONPATH`.
+
+3. **Move to Milestone 17 (SQLite Document Lifecycle):**
+   - Add a `backend/app/db/` module (`database.py` + `models.py` / repository functions) storing `document_name`, `file_size`, `upload_date`, `status` (`uploaded`, `processing`, `indexed`, `failed`), `total_pages`, `total_chunks`, and `error_message`.
+   - Wire `/documents/upload`, `/documents/ingest`, `GET /documents`, and `DELETE /documents/{name}` to keep SQLite and ChromaDB synchronized (e.g., delete Chroma chunks + update/delete SQLite + remove file cleanly on failure).
+
+4. **Build Milestone 18 (Streamlit Frontend in `frontend/`):**
+   - Create `frontend/app.py` with multi-PDF upload + ingestion trigger, document status dashboard (backed by `GET /api/documents` and `DELETE /api/documents/{name}`), chat interface (`POST /api/questions/ask`), expandable source citations (document name + page number), and loading/error states.
+
+5. **Execute Milestones 19 → 20 → 21 → 22 iteratively:**
+   - Create a small Q&A evaluation set from your real PDFs first (Milestone 19 Part 2) before changing chunk sizes, `MAX_DISTANCE`, hybrid search, or reranking—otherwise you won't know if changes improved retrieval.
+   - Add Gemini retries/timeouts and claim checks (Milestone 20), then conversational memory/history stored in SQLite (Milestone 21), and finally auth, environment config, CORS, monitoring, and deployment (Milestone 22).
+
+If you'd like, I can start right now by implementing **Milestone 16 Parts 6–7** (list/delete endpoints + `TestClient` tests) or by patching the **Milestone 15** PDF/vector-store edge cases first.

@@ -78,3 +78,25 @@ class IngestionResponse(BaseModel):
     stored_chunks: int
     status: str
 
+
+class DocumentInfo(BaseModel):
+    document_name: str
+    file_size: int | None = None
+    is_uploaded: bool
+    is_ingested: bool
+    chunk_count: int
+
+
+class DocumentListResponse(BaseModel):
+    status: str
+    total_documents: int
+    documents: list[DocumentInfo]
+
+
+class DeleteDocumentResponse(BaseModel):
+    status: str
+    message: str
+    document_name: str
+    deleted_file: bool
+    deleted_chunks: int
+
