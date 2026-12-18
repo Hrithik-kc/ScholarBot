@@ -1,17 +1,25 @@
 
 from pathlib import Path
 
+from app.core.logging_config import get_logger
 from app.ingestion.pdf_loader import extract_pdf_text
 from app.ingestion.text_cleaner import clean_pages
 from app.ingestion.chunker import chunk_pages
 from app.ingestion.embedder import generate_embeddings
-from app.retrieval.vector_store import store_chunks
+from app.retrieval.vector_store import (
+    delete_document_chunks,
+    get_document_chunk_counts,
+    store_chunks,
+)
+
+logger = get_logger(__name__)
 
 
 def ingest_pdf(
     pdf_path: str | Path,
     chunk_size: int = 500,
-    overlap: int = 100
+    overlap: int = 100,
+    replace: bool = True,
 ) -> dict:
 
     pdf_file = Path(pdf_path)
@@ -32,6 +40,23 @@ def ingest_pdf(
         raise ValueError(
             "The supplied file must be a PDF."
         )
+
+    if not replace and pdf_file.name in get_document_chunk_counts():
+        logger.warning(
+            "Rejected duplicate ingestion for '%s' (replace=False).",
+            pdf_file.name,
+        )
+        raise ValueError(
+            f"Document '{pdf_file.name}' has already been ingested."
+        )
+
+    logger.info(
+        "Starting ingestion for '%s' (chunk_size=%d, overlap=%d, replace=%s)",
+        pdf_file.name,
+        chunk_size,
+        overlap,
+        replace,
+    )
 
     # 2. Extract PDF text
 
@@ -55,11 +80,13 @@ def ingest_pdf(
     )
 
     if not chunks:
+        logger.warning("No text chunks generated for '%s'.", pdf_file.name)
         raise ValueError(
             "No text chunks were generated from the PDF."
         )
 
-    # 5. Generate embeddings
+    # 5. Generate embeddings before modifying existing vector records so
+    #    any extraction/chunking/embedding failure leaves existing chunks intact.
 
     texts = [
         chunk["text"]
@@ -68,11 +95,33 @@ def ingest_pdf(
 
     embeddings = generate_embeddings(texts)
 
-    # 6. Store chunks and embeddings
+    if len(embeddings) != len(chunks):
+        raise RuntimeError(
+            "Embedding count does not match generated chunk count."
+        )
+
+    # 6. Remove stale chunks if replacing, then store new chunks and embeddings
+
+    if replace:
+        deleted_count = delete_document_chunks(pdf_file.name)
+        if deleted_count:
+            logger.info(
+                "Removed %d stale chunk(s) for '%s' prior to re-ingestion.",
+                deleted_count,
+                pdf_file.name,
+            )
 
     stored_count = store_chunks(
         chunks,
         embeddings
+    )
+
+    logger.info(
+        "Completed ingestion for '%s': pages=%d, chunks=%d, stored=%d",
+        pdf_file.name,
+        len(pages),
+        len(chunks),
+        stored_count,
     )
 
     # 7. Return ingestion summary

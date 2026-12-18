@@ -5,9 +5,12 @@ from pathlib import Path
 from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
 
+from app.core.logging_config import get_logger
 from app.ingestion.pdf_loader import extract_pdf_text
 from app.ingestion.text_cleaner import clean_pages
 from app.ingestion.chunker import chunk_pages
+
+logger = get_logger(__name__)
 
 
 # Load environment variables from backend/.env
@@ -31,7 +34,7 @@ def get_embedding_model():
     global _model
 
     if _model is None:
-        print(f"Loading embedding model: {MODEL_NAME}")
+        logger.info("Loading embedding model: %s", MODEL_NAME)
         _model = SentenceTransformer(MODEL_NAME)
 
     return _model
@@ -46,6 +49,8 @@ def generate_embeddings(texts: list[str]) -> list[list[float]]:
         return []
 
     model = get_embedding_model()
+
+    logger.debug("Generating embeddings for %d text chunk(s).", len(texts))
 
     embeddings = model.encode(
         texts,

@@ -2,7 +2,10 @@
 import re
 from pathlib import Path
 
+from app.core.logging_config import get_logger
 from app.ingestion.pdf_loader import extract_pdf_text
+
+logger = get_logger(__name__)
 
 
 def clean_text(text: str) -> str:
@@ -45,6 +48,7 @@ def clean_pages(pages: list[dict]) -> list[dict]:
 
         cleaned_pages.append(cleaned_page)
 
+    logger.debug("Cleaned text for %d page(s).", len(cleaned_pages))
     return cleaned_pages
 
 

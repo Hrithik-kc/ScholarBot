@@ -8,6 +8,10 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 
+from app.core.logging_config import get_logger
+
+logger = get_logger(__name__)
+
 
 # --------------------------------------------------
 # 1. CONFIGURATION
@@ -177,7 +181,7 @@ def generate_answer(
     # Handle empty retrieval results
 
     if not retrieved_chunks:
-
+        logger.info("No retrieved chunks available; returning insufficient-context fallback.")
         return {
             "answer": (
                 "I couldn't find relevant information "
@@ -362,6 +366,13 @@ mention the conflict instead of choosing an unsupported answer.
 
             })
 
+        logger.info(
+            "Generated answer using model '%s' (sufficient_context=%s, citations=%d).",
+            MODEL_NAME,
+            has_sufficient_context,
+            len(sources),
+        )
+
         return {
 
             "answer": answer,
@@ -373,9 +384,18 @@ mention the conflict instead of choosing an unsupported answer.
         }
 
     except errors.APIError as error:
-
+        logger.error("Gemini API error (%s): %s", error.code, error.message)
         raise RuntimeError(
             f"Gemini API error ({error.code}): {error.message}"
+        ) from error
+
+    except RuntimeError:
+        raise
+
+    except Exception as error:
+        logger.exception("Unexpected error during Gemini answer generation.")
+        raise RuntimeError(
+            "Answer generation failed due to an unexpected LLM error."
         ) from error
 
 

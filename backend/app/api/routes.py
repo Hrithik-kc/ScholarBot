@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
 
+from app.core.logging_config import get_logger
 from app.ingestion.pipeline import ingest_pdf
 from app.generation.pipeline import answer_question
 from app.retrieval.vector_store import (
@@ -34,6 +35,8 @@ RAW_DATA_DIR = BACKEND_DIR / "data" / "raw"
 
 # Maximum upload size: 20 MB
 MAX_FILE_SIZE = 20 * 1024 * 1024
+
+logger = get_logger(__name__)
 
 
 def _validate_pdf_filename_only(raw_name: str) -> str:
@@ -123,11 +126,13 @@ async def upload_pdf(file: UploadFile = File(...)):
         destination.write_bytes(content)
 
     except OSError as error:
+        logger.exception("Failed saving uploaded PDF '%s'.", original_name)
         raise HTTPException(
             status_code=500,
             detail="Unable to save the uploaded document."
         ) from error
 
+    logger.info("Uploaded PDF '%s' (%d bytes).", original_name, len(content))
     return UploadResponse(
         status="success",
         message="PDF uploaded successfully.",
@@ -163,18 +168,21 @@ def ingest_document(request: IngestRequest):
         return result
 
     except FileNotFoundError as error:
+        logger.warning("Ingestion file not found for '%s': %s", document_name, error)
         raise HTTPException(
             status_code=404,
             detail=str(error)
         ) from error
 
     except ValueError as error:
+        logger.warning("Ingestion validation error for '%s': %s", document_name, error)
         raise HTTPException(
             status_code=400,
             detail=str(error)
         ) from error
 
     except Exception as error:
+        logger.exception("Unexpected error during ingestion of '%s'.", document_name)
         raise HTTPException(
             status_code=500,
             detail="Document ingestion failed. Check the backend logs."
@@ -193,18 +201,21 @@ def ask_question(request: QuestionRequest):
         return result
 
     except ValueError as error:
+        logger.warning("Question request validation/retrieval error: %s", error)
         raise HTTPException(
             status_code=400,
             detail=str(error)
         ) from error
 
     except RuntimeError as error:
+        logger.error("Answer generation failed: %s", error)
         raise HTTPException(
             status_code=502,
             detail="Answer generation failed. Check the backend logs."
         ) from error
 
     except Exception as error:
+        logger.exception("Unexpected error while processing question.")
         raise HTTPException(
             status_code=500,
             detail="An unexpected error occurred while processing the question."
@@ -227,6 +238,7 @@ def list_documents():
     try:
         chunk_counts = get_document_chunk_counts()
     except Exception as error:
+        logger.exception("Failed to list indexed documents from ChromaDB.")
         raise HTTPException(
             status_code=500,
             detail="Unable to retrieve indexed documents. Check the backend logs."
@@ -265,6 +277,7 @@ def delete_document(document_name: str):
     try:
         deleted_chunks = delete_document_chunks(safe_name)
     except Exception as error:
+        logger.exception("Failed deleting ChromaDB chunks for '%s'.", safe_name)
         raise HTTPException(
             status_code=500,
             detail="Unable to delete document vectors. Check the backend logs."
@@ -282,10 +295,18 @@ def delete_document(document_name: str):
             pdf_path.unlink()
             deleted_file = True
         except OSError as error:
+            logger.exception("Failed deleting raw PDF '%s'.", safe_name)
             raise HTTPException(
                 status_code=500,
                 detail="Unable to delete the uploaded document."
             ) from error
+
+    logger.info(
+        "Deleted document '%s' (deleted_file=%s, deleted_chunks=%d).",
+        safe_name,
+        deleted_file,
+        deleted_chunks,
+    )
 
     return DeleteDocumentResponse(
         status="success",

@@ -2,10 +2,13 @@
 import chromadb
 from pathlib import Path
 
+from app.core.logging_config import get_logger
 from app.ingestion.pdf_loader import extract_pdf_text
 from app.ingestion.text_cleaner import clean_pages
 from app.ingestion.chunker import chunk_pages
 from app.ingestion.embedder import generate_embeddings
+
+logger = get_logger(__name__)
 
 
 # Find the backend directory
@@ -82,6 +85,7 @@ def store_chunks(
         metadatas=metadatas
     )
 
+    logger.info("Stored %d chunk(s) in ChromaDB.", len(chunks))
     return len(chunks)
 
 
@@ -142,6 +146,11 @@ def delete_document_chunks(document_name: str) -> int:
         return 0
 
     collection.delete(ids=ids)
+    logger.info(
+        "Deleted %d chunk(s) for '%s' from ChromaDB.",
+        len(ids),
+        document_name,
+    )
     return len(ids)
 
 

@@ -5,14 +5,21 @@ from app.ingestion.pipeline import ingest_pdf
 
 
 @patch("app.ingestion.pipeline.store_chunks")
+@patch("app.ingestion.pipeline.delete_document_chunks")
 @patch("app.ingestion.pipeline.generate_embeddings")
-def test_successful_pdf_ingestion(mock_embeddings, mock_store, tmp_path):
+def test_successful_pdf_ingestion(
+    mock_embeddings,
+    mock_delete,
+    mock_store,
+    tmp_path,
+):
     # Create a temporary PDF-like file.
     pdf_file = tmp_path / "sample.pdf"
     pdf_file.write_bytes(b"temporary test file")
 
     # Mock embedding generation and storage.
     mock_embeddings.return_value = [[0.1] * 384]
+    mock_delete.return_value = 0
     mock_store.return_value = 1
 
     # Mock PDF extraction so no actual PDF parser is needed.

@@ -1,8 +1,11 @@
 
 import json
 
+from app.core.logging_config import get_logger
 from app.retrieval.retriever import retrieve_relevant_chunks
 from app.generation.answer_generator import generate_answer
+
+logger = get_logger(__name__)
 
 
 def answer_question(
@@ -15,6 +18,12 @@ def answer_question(
 
     if not question.strip():
         raise ValueError("Question cannot be empty.")
+
+    logger.info(
+        "Answering question (top_k=%d, document_name=%s).",
+        top_k,
+        document_name or "ALL",
+    )
 
     # 2. Retrieve relevant document chunks
 

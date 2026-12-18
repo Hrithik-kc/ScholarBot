@@ -1,8 +1,11 @@
 
 from pathlib import Path
 
+from app.core.logging_config import get_logger
 from app.ingestion.pdf_loader import extract_pdf_text
 from app.ingestion.text_cleaner import clean_pages
+
+logger = get_logger(__name__)
 
 
 def chunk_text(
@@ -84,6 +87,11 @@ def chunk_pages(
 
             all_chunks.append(chunk_data)
 
+    logger.debug(
+        "Generated %d chunk(s) across %d page(s).",
+        len(all_chunks),
+        len(pages),
+    )
     return all_chunks
 
 

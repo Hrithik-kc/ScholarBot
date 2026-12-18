@@ -5,8 +5,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from app.core.logging_config import get_logger
 from app.ingestion.embedder import generate_query_embedding
 from app.retrieval.vector_store import get_collection
+
+logger = get_logger(__name__)
 
 
 # Load environment variables
@@ -42,24 +45,43 @@ def retrieve_relevant_chunks(
     if not 0 <= max_distance <= 2:
         raise ValueError("Cosine distance must be between 0 and 2.")
 
+    if document_name is not None:
+        document_name = document_name.strip()
+        if not document_name:
+            raise ValueError("Document name filter cannot be empty.")
+
     query_embedding = generate_query_embedding(query)
 
     collection = get_collection()
+    total_count = collection.count()
 
-    if collection.count() == 0:
+    if total_count == 0:
+        logger.info("Vector store is empty; returning no chunks.")
         return []
 
     # Optional document-level filtering
     query_filter = None
+    n_results = min(top_k, total_count)
 
     if document_name:
         query_filter = {
             "document_name": document_name
         }
+        matching = collection.get(where=query_filter, include=[])
+        matching_ids = matching.get("ids") or []
+        if not matching_ids:
+            logger.warning(
+                "No indexed chunks found for document filter '%s'.",
+                document_name,
+            )
+            raise ValueError(
+                f"Document '{document_name}' has no indexed chunks in the vector store."
+            )
+        n_results = min(top_k, len(matching_ids))
 
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(top_k, collection.count()),
+        n_results=n_results,
         where=query_filter,
         include=[
             "documents",
@@ -99,6 +121,13 @@ def retrieve_relevant_chunks(
             "distance": distance
         })
 
+    logger.info(
+        "Retrieved %d chunk(s) (raw=%d, max_distance=%.2f, document=%s).",
+        len(retrieved_chunks),
+        len(results["ids"][0]),
+        max_distance,
+        document_name or "ALL",
+    )
     return retrieved_chunks
 
 
